@@ -4,6 +4,8 @@ Experimental bring-up of **LineageOS 18.1 (Android 11)** on the **Apple iPad Air
 
 > Firmware blobs (`firmware-j71/`) and build artifacts (`out/`) are intentionally excluded from this repository.
 
+See **[`INSTALL.md`](INSTALL.md)** for the full step-by-step installation guide (Polish).
+
 ## Hardware Target
 - **Devices:**
   - `j71` — iPad Air Wi-Fi (`iPad4,1`)
@@ -35,16 +37,27 @@ device-apple-j71/     # LineageOS 18.1 device tree, HALs, configs, sepolicy, ker
   sepolicy/vendor/    # Vendor file_contexts
   wifi/               # Wi-Fi HAL shim
 scripts/
-  build_kernel_j71.sh # Build OrchardLinux 7.4+ kernel, Rust Binder, modules, and j71/j72/j73 DTBs
-  sync_lineage18.sh   # Sync lineage-18.1 sources on the builder VM
-  pack_ramdisk_j71.sh # Repack ramdisk.img with A7 early-boot modules & firmware
-  boot-system.sh      # Tethered boot via orchard --ibss
-  boot-checkra1n.sh   # Tethered boot via orchard --checkra1n
-AGENTS.md             # Working rules and VM layout
-notes.md              # Engineering notebook, build results, and optimization plan
+  build_kernel_j71.sh        # Build OrchardLinux 7.4+ kernel, Rust Binder, modules, and j71/j72/j73 DTBs
+  sync_lineage18.sh          # Sync lineage-18.1 sources on the builder VM
+  fetch_and_apply_firmware.sh # Fetch A7 peripheral firmware via orchard and apply to ramdisk/vendor/adb
+  pack_ramdisk_j71.sh        # Repack ramdisk.img with A7 early-boot modules & firmware
+  boot-system.sh             # Tethered boot via orchard --ibss
+  boot-checkra1n.sh          # Tethered boot via orchard --checkra1n
+INSTALL.md                   # Step-by-step installation guide (Polish)
+AGENTS.md                    # Working rules and VM layout
+notes.md                     # Engineering notebook, build results, and optimization plan
 ```
 
 ## Quick Usage
+### Fetch & apply Apple A7 firmware
+```bash
+./scripts/fetch_and_apply_firmware.sh
+# optionally apply right away:
+./scripts/fetch_and_apply_firmware.sh --skip-fetch --apply-ramdisk out/ramdisk-j71.img
+./scripts/fetch_and_apply_firmware.sh --skip-fetch --apply-vendor-img out/vendor.img
+./scripts/fetch_and_apply_firmware.sh --skip-fetch --apply-adb
+```
+
 ### Build kernel & DTBs (on builder VM)
 ```bash
 ./scripts/build_kernel_j71.sh
