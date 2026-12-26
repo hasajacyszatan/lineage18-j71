@@ -4,7 +4,7 @@ Experimental bring-up of **LineageOS 18.1 (Android 11)** on the **Apple iPad Air
 
 > Firmware blobs (`firmware-j71/`) and build artifacts (`out/`) are intentionally excluded from this repository.
 
-See **[`INSTALL.md`](INSTALL.md)** for the full step-by-step installation guide (Polish).
+See **[`INSTALL.md`](INSTALL.md)** for the full step-by-step installation guide.
 
 ## Hardware Target
 - **Devices:**
@@ -43,7 +43,7 @@ scripts/
   pack_ramdisk_j71.sh        # Repack ramdisk.img with A7 early-boot modules & firmware
   boot-system.sh             # Tethered boot via orchard --ibss
   boot-checkra1n.sh          # Tethered boot via orchard --checkra1n
-INSTALL.md                   # Step-by-step installation guide (Polish)
+INSTALL.md                   # Step-by-step installation guide
 AGENTS.md                    # Working rules and VM layout
 notes.md                     # Engineering notebook, build results, and optimization plan
 ```
