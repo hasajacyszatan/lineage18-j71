@@ -1,0 +1,165 @@
+on early-init
+    mount debugfs debugfs /sys/kernel/debug
+    chmod 0755 /sys/kernel/debug
+    export MESA_SHADER_CACHE_DIR /data/vendor/mesa_cache
+    export MESA_SHADER_CACHE_MAX_SIZE 128M
+    export MESA_SHADER_CACHE_DISABLE false
+    setprop sys.use_memfd true
+    setprop service.sf.present_timestamp 1
+    setprop hwc.drm.device /dev/dri/card0
+    setprop sys.usb.configfs 1
+    setprop sys.usb.controller 20c100000.usbdev
+
+on property:sys.use_memfd=false
+    setprop sys.use_memfd true
+
+on fs
+    mount_all /vendor/etc/fstab.normal --early
+    chmod 0666 /dev/dri/card0
+
+on post-fs
+    # Load Apple A7 PowerVR G6430 GPU modules before HALs/SurfaceFlinger start
+    # powervr.ko creates /dev/dri/card1 + /dev/dri/renderD128 (real GPU render node)
+    insmod /vendor/lib/modules/drm_exec.ko
+    insmod /vendor/lib/modules/drm_gpuvm.ko
+    insmod /vendor/lib/modules/gpu-sched.ko
+    # a8_pm_blocks=8 (1 MiB/VM instead of 4 MiB/VM) saves ~3 MiB pinned RAM per GPU VM on 1 GB A7;
+    # evict_idle_ms=250 lets pvr_gem_shrinker reclaim idle GPU BOs faster under RAM pressure.
+    insmod /vendor/lib/modules/powervr.ko exp_hw_support=1 a8_pm_blocks=8 evict_idle_ms=250
+    chmod 0666 /dev/dri/card0
+    chmod 0666 /dev/dri/card1
+    chmod 0666 /dev/dri/renderD128
+    # cros_gralloc (minigbm) scans /dev/dri/renderD*; renderD128 is powervr (no minigbm backend),
+    # so renderD129 -> card0 (adbe-h4) lets minigbm allocate linear dumb dma-bufs shareable with PowerVR + HWC.
+    rm /dev/dri/renderD129
+    symlink /dev/dri/card0 /dev/dri/renderD129
+    # Start hwcomposer before class hal starts vendor.gralloc-2-0 so composer owns /dev/dri/card0 DRM master.
+    start vendor.hwcomposer-2-1
+    # Load ip_tables / ip6_tables before netd starts
+    insmod /vendor/lib/modules/ip_tables.ko
+    insmod /vendor/lib/modules/iptable_filter.ko
+    insmod /vendor/lib/modules/iptable_mangle.ko
+    insmod /vendor/lib/modules/iptable_nat.ko
+    insmod /vendor/lib/modules/iptable_raw.ko
+    insmod /vendor/lib/modules/ip6_tables.ko
+    insmod /vendor/lib/modules/ip6table_filter.ko
+    insmod /vendor/lib/modules/ip6table_mangle.ko
+    insmod /vendor/lib/modules/ip6table_nat.ko
+    insmod /vendor/lib/modules/ip6table_raw.ko
+
+on late-fs
+    mount_all /vendor/etc/fstab.normal --late
+
+on post-fs-data
+    mkdir /data/vendor/mesa_cache 0777 system system
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    # Override read-only swcodec APEX libcodec2_vndk.so with patched C2AllocatorIon (no /dev/ion on Linux 7.4)
+    mount none /system/lib64/libcodec2_vndk.so /apex/com.android.media.swcodec/lib64/libcodec2_vndk.so bind
+
+on boot
+    setprop persist.sys.root_access 3
+    setprop service.adb.root 1
+
+    # Setup USB ConfigFS + FunctionFS for ADB FIRST so ADB is up immediately
+    mount configfs none /config
+    mkdir /config/usb_gadget/g1 0770 shell shell
+    mkdir /config/usb_gadget/g1/strings/0x409 0770 shell shell
+    write /config/usb_gadget/g1/bcdUSB 0x0200
+    write /config/usb_gadget/g1/idVendor 0x18d1
+    write /config/usb_gadget/g1/idProduct 0x4ee7
+    write /config/usb_gadget/g1/strings/0x409/serialnumber ${ro.serialno}
+    write /config/usb_gadget/g1/strings/0x409/manufacturer Apple
+    write /config/usb_gadget/g1/strings/0x409/product "iPad Air (1st gen)"
+    mkdir /config/usb_gadget/g1/functions/ffs.adb
+    mkdir /config/usb_gadget/g1/configs/b.1 0770 shell shell
+    mkdir /config/usb_gadget/g1/configs/b.1/strings/0x409 0770 shell shell
+    write /config/usb_gadget/g1/configs/b.1/MaxPower 500
+    mkdir /dev/usb-ffs 0775 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    mount functionfs adb /dev/usb-ffs/adb uid=2000,gid=2000
+
+    setprop sys.usb.configfs 1
+    setprop sys.usb.controller 20c100000.usbdev
+    setprop sys.usb.config adb
+
+    # Two-tier swap for 1 GB RAM:
+    # 1) zram0 (256 MB LZ4 = 25% of 1 GB RAM, prio 100) — fast compressed RAM swap
+    # 2) /data/swapfile (512 MB on ext4, prio 10) — overflow fallback (keeps pvr_gem_shrinker active)
+    write /sys/block/zram0/comp_algorithm lz4
+    write /sys/block/zram0/disksize 268435456
+    exec - root root -- /system/bin/mkswap /dev/block/zram0
+    exec - root root -- /system/bin/swapon -p 100 /dev/block/zram0
+    exec - root root -- /system/bin/swapon -p 10 /data/swapfile
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/swappiness 100
+
+    # 60 FPS CPU responsiveness on dual-core Apple A7 (avoid 300 MHz ramp latency)
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 840000
+    write /sys/devices/system/cpu/cpu1/cpufreq/scaling_min_freq 840000
+    write /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us 500
+    write /sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us 500
+    write /sys/devices/system/cpu/cpufreq/schedutil/down_rate_limit_us 20000
+
+    setprop hwc.drm.device /dev/dri/card0
+    setprop sys.use_memfd true
+    # Allow Android lights HAL (user system) to control PMIC backlight
+    chown system system /sys/class/backlight/20a110000.i2c:pmic@3c:backlight@600/brightness
+    chown system system /sys/class/backlight/20a110000.i2c:pmic@3c:backlight@600/bl_power
+    chmod 0664 /sys/class/backlight/20a110000.i2c:pmic@3c:backlight@600/brightness
+    chmod 0664 /sys/class/backlight/20a110000.i2c:pmic@3c:backlight@600/bl_power
+
+    # Load touchscreen / SmartIO modules in dependency order (after /vendor/firmware is mounted)
+    insmod /vendor/lib/modules/virt-dma.ko
+    insmod /vendor/lib/modules/apple-sio.ko
+    insmod /vendor/lib/modules/apple-sio-dma.ko
+    insmod /vendor/lib/modules/apple_z2.ko
+
+    # Load Bluetooth (BCM4324B5 on UART1), M7 motion coprocessor (Oscar on UART4), and ALS (ct819)
+    insmod /vendor/lib/modules/bluetooth.ko
+    insmod /vendor/lib/modules/rfcomm.ko
+    insmod /vendor/lib/modules/bnep.ko
+    insmod /vendor/lib/modules/hidp.ko
+    insmod /vendor/lib/modules/btbcm.ko
+    insmod /vendor/lib/modules/hci_uart.ko
+    insmod /vendor/lib/modules/industrialio.ko
+    insmod /vendor/lib/modules/kfifo_buf.ko
+    insmod /vendor/lib/modules/industrialio-triggered-buffer.ko
+    insmod /vendor/lib/modules/apple-oscar.ko
+    insmod /vendor/lib/modules/tsl2583.ko
+
+    # Load Apple A7 VXD hardware H.264 video decoder (/dev/video0 + /dev/media0)
+    insmod /vendor/lib/modules/mc.ko
+    insmod /vendor/lib/modules/videodev.ko
+    insmod /vendor/lib/modules/v4l2-h264.ko
+    insmod /vendor/lib/modules/videobuf2-common.ko
+    insmod /vendor/lib/modules/videobuf2-memops.ko
+    insmod /vendor/lib/modules/videobuf2-dma-contig.ko
+    insmod /vendor/lib/modules/videobuf2-dma-sg.ko
+    insmod /vendor/lib/modules/videobuf2-v4l2.ko
+    insmod /vendor/lib/modules/v4l2-mem2mem.ko
+    insmod /vendor/lib/modules/apple-vxd.ko
+    chmod 0666 /dev/video0
+    chmod 0666 /dev/media0
+
+    # Load Wi-Fi (A7 HSIC WLAN — requires brcmfmac.hsic_bind=1 and confirm_native=1 keep_active=1)
+    write /sys/module/brcmfmac/parameters/hsic_bind 1
+    insmod /vendor/lib/modules/apple-a7-wlan.ko confirm_native=1 keep_active=1
+    # Rebind usb 1-3 so brcmfmac probes after apple-a7-wlan finishes publishing session_active
+    write /sys/bus/usb/drivers/usb/unbind 1-3
+    write /sys/bus/usb/drivers/usb/bind 1-3
+
+on property:sys.usb.ffs.ready=1 && property:sys.usb.config=adb && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+    rm /config/usb_gadget/g1/configs/b.1/f1
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.state ${sys.usb.config}
+
+on property:sys.boot_completed=1
+    exec_background - system system -- /system/bin/settings put global device_provisioned 1
+    exec_background - system system -- /system/bin/settings put secure user_setup_complete 1
+    exec_background - system system -- /system/bin/settings put global activity_manager_constants max_cached_processes=4
+    chmod 0666 /dev/video0
+    chmod 0666 /dev/media0

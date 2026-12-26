@@ -1,0 +1,19 @@
+cc_binary {
+    name: "android.hardware.sensors@1.0-service.j71",
+    relative_install_path: "hw",
+    defaults: ["hidl_defaults"],
+    vendor: true,
+    init_rc: ["android.hardware.sensors@1.0-service.j71.rc"],
+    vintf_fragments: ["android.hardware.sensors@1.0-service.j71.xml"],
+    srcs: [
+        "Sensors.cpp",
+        "service.cpp",
+    ],
+    shared_libs: [
+        "libbase",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+        "android.hardware.sensors@1.0",
+    ],
+}

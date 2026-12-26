@@ -1,0 +1,15 @@
+out/
+.snapshots/
+artifacts/
+firmware-j71/
+*.apk
+*.img
+*.bin
+*.zip
+*.tar.gz
+*.ko
+*.so
+*.dtb
+*.bak
+*.bak-*
+*.log
